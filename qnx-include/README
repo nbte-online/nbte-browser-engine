@@ -1,0 +1,6 @@
+qnx-include - the QNX 6.5 ARM libc headers WebKit/Qt/libc++ need on top of the NetSurf port's set
+(netsurf-qnx/include). build.sh stage sysroot copies the NetSurf set to sysroot/usr/include, keeps a copy of it
+under sysroot/usr/include/_ns/, then copies these files over it; a file here can extend its NetSurf twin with
+#include "_ns/<name>.h". ABI values (pthread object sizes and static initializers, mutex types, errno numbers,
+clocks, sysconf numbers) were measured in the emulator guest with probe/abi*.c and probe/errs.c (results in
+probe/*.txt).

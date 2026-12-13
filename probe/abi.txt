@@ -1,0 +1,8 @@
+Emulator guest measurements (QNX 6.5 libc.so.3), 2026-12-11:
+pthread_mutex_t 8 bytes; init -> {0x80000000, 0}; static {0x80000000, -1} works; recursive static {0, -1} works
+mutex types: 0 normal, 1 normal(?), 2 recursive (trylock by owner = 0), 3 errorcheck {0xc0000000}
+pthread_cond_t 8 bytes; init -> {0, -5}; static {-1, -1} auto-inits on signal (other counts EINVAL)
+pthread_once_t {0, mutex} 12 bytes, works; pthread_rwlock_t 48 bytes; attr init writes 76 bytes; mutexattr/condattr/rwlockattr 12
+pthread_key_t 4; clock 0 realtime, 2 monotonic, timespec {long, long}
+sysconf: 1 ARG_MAX 61440, 2 CHILD_MAX, 3 CLK_TCK 100, 5 OPEN_MAX 1500, 11 PAGESIZE 4096, 90/91 = 2
+errno numbers: errs.txt

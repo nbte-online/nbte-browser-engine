@@ -1,0 +1,82 @@
+sig 1 hangup
+sig 2 interrupt
+sig 3 quit
+sig 4 illegal instruction
+sig 5 trace trap
+sig 6 abort
+sig 7 mutex deadlock
+sig 8 floating point exception
+sig 9 kill
+sig 10 bus error
+sig 11 segmentation violation
+sig 12 bad argument to system call
+sig 13 write on pipe with no reader
+sig 14 real-time alarm clock
+sig 15 software termination signal
+sig 16 user defined signal 1
+sig 17 user defined signal 2
+sig 18 death of child
+sig 19 power-fail restart
+sig 20 window change
+sig 21 urgent condition on I/O channel
+sig 22 asynchronus I/O
+sig 23 sendable stop signal not from tty
+sig 24 stop signal from tty
+sig 25 continue a stopped process
+sig 26 attempted background tty read
+sig 27 attempted background tty write
+sig 28 virtual timer expired
+sig 29 profiling timer expired
+sig 30 exceeded cpu limit
+sig 31 exceeded file size limit
+sig 32 signal 32
+sig 33 signal 33
+sig 34 signal 34
+sig 35 signal 35
+sig 36 signal 36
+sig 37 signal 37
+sig 38 signal 38
+sig 39 signal 39
+sig 40 signal 40
+sig 41 rtsig 41
+sig 42 rtsig 42
+sig 43 rtsig 43
+sig 44 rtsig 44
+sig 45 rtsig 45
+sig 46 rtsig 46
+sig 47 rtsig 47
+sig 48 rtsig 48
+sig 49 rtsig 49
+sig 50 rtsig 50
+sig 51 rtsig 51
+sig 52 rtsig 52
+sig 53 rtsig 53
+sig 54 rtsig 54
+sig 55 rtsig 55
+sig 56 rtsig 56
+sig 57 
+sig 58 
+sig 59 
+sig 60 
+sig 61 
+sig 62 
+sig 63 
+sig 64 
+uname rc=0
+uname @0 QNX
+uname @257 hu-omap
+uname @514 6.5.0
+uname @771 2015/12/01-11:00:56EST
+uname @1028 TI-OMAP5432-uEVM
+uname last written byte 1044
+statvfs(/tmp) rc=-1 errno=2
+eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+socketpair rc=0
+poll peer-closed=0003
+connect rc=-1 errno=236
+poll refused=0003
+exit=0

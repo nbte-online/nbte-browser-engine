@@ -1,0 +1,10 @@
+dl/
+src/
+out/
+state/
+logs/
+sysroot/
+toolchain/
+fwlibs/
+shell/bscreen/
+*.o

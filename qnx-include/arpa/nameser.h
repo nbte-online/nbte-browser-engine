@@ -1,0 +1,5 @@
+#ifndef _QNX_ARPA_NAMESER_H
+#define _QNX_ARPA_NAMESER_H
+#define NS_PACKETSZ 512
+#define NS_MAXDNAME 1025
+#endif

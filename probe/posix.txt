@@ -1,0 +1,130 @@
+gai rc=0
+addrinfo   00000000 00000002 00000002 00000011 00000010 00000000 001ca060 001ca078
+   +5=null
+  ptr      00000210 0100007f 00000000 00000000 00000000 ffffffac 00000000 00000002
+  ptr      00000000 00000002 00000001 00000006 00000010 00000000 001ca098 00000000
+gai 1 Address family for hostname not supported
+gai 2 Temporary failure in name resolution
+gai 3 Invalid value for ai_flags
+gai 4 Non-recoverable failure in name resolution
+gai 5 ai_family not supported
+gai 6 Memory allocation failure
+gai 7 No address associated with hostname
+gai 8 hostname nor servname provided, or not known
+gai 9 servname not supported for ai_socktype
+gai 10 ai_socktype not supported
+gai 11 System error returned in errno
+gai 12 Invalid value for hints
+gai 13 Resolved protocol is unknown
+gai 14 Argument buffer overflow
+gai 15 Unknown error
+flag 0001 rc=0
+flag 0002 rc=0
+flag 0004 rc=0
+flag 0008 rc=0
+flag 0010 rc=3
+flag 0020 rc=3
+flag 0040 rc=3
+flag 0080 rc=3
+flag 0100 rc=3
+flag 0200 rc=3
+flag 0400 rc=3
+flag 0800 rc=3
+flag 1000 rc=3
+flag 2000 rc=3
+ni 00 rc=0 127.0.0.1 0
+ni 01 rc=0 127.0.0.1 0
+ni 02 rc=0 127.0.0.1 0
+ni 04 rc=8  
+ni 08 rc=0 127.0.0.1 0
+ni 10 rc=0 127.0.0.1 0
+handler=102548
+sigaction  00102548 00000000 00000000 00000000 eeeeeeee eeeeeeee
+sigset     00008000 00000001 00000000
+procmask   00000000 ff000000 00000000
+poll rc=2 rd.rev=0003 wr.rev=0003
+pollbit 0001 emptyrd=0000 wr=0000
+pollbit 0002 emptyrd=0002 wr=0002
+pollbit 0004 emptyrd=0000 wr=0000
+pollbit 0008 emptyrd=0000 wr=0000
+pollbit 0010 emptyrd=0000 wr=0000
+pollbit 0020 emptyrd=0000 wr=0000
+pollbit 0040 emptyrd=0000 wr=0000
+pollbit 0080 emptyrd=0000 wr=0000
+pollbit 0100 emptyrd=0000 wr=0000
+pollbit 0200 emptyrd=0000 wr=0000
+pollbit 0400 emptyrd=0000 wr=0000
+pollbit 0800 emptyrd=0000 wr=0000
+pollbit 1000 emptyrd=0000 wr=0000
+pollbit 2000 emptyrd=0000 wr=0000
+pollbit 4000 emptyrd=0000 wr=0000
+poll closed-writer rd=0003
+poll badfd=1000
+FIONREAD rc=0 n=3
+socket=36 SO_TYPE rc=0 v=1
+SO_ERROR rc=0 v=0
+SO_RCVBUF rc=0 v=52560
+TCP_NODELAY rc=0
+SO_REUSEADDR rc=0 SO_KEEPALIVE rc=0
+socket6=37 V6ONLY rc=0
+FIONBIO rc=0
+getifaddrs rc=0
+ifaddrs    00209b3c 0020a1d6 00008049 00209ce0 00000000 00000000 00209cf0
+   name=lo0
+   addr    0001120b 00000318 00306f6c 00000000
+ifaddrs    00209b58 0020a1d6 00008049 00209d7c 00209d70 00000000 00000000
+   name=lo0
+   addr    0001120b 00000318 00306f6c 00000005
+ifaddrs    00209b74 0020a1d6 00008049 00209d90 00209d88 00209da0 00000000
+   name=lo0
+   addr    00000210 0100007f 00000000 00000000
+ifaddrs    00209b90 0020a1d6 00008049 00209dcc 00209db0 00209de8 00000000
+   name=lo0
+   addr    0000181c 00000000 00000000 00000000
+ifaddrs    00209bac 0020a1d6 00008049 00209e20 00209e04 00209e3c 00000000
+   name=lo0
+   addr    0000181c 00000000 010080fe 00000000
+ifaddrs    00209bc8 0020a1da 00000000 00209e40 00000000 00000000 00209e50
+   name=pflog0
+   addr    0002120e 000006f5 6f6c6670 00003067
+ifaddrs    00209be4 0020a1da 00000000 00209ee0 00209ed0 00000000 00000000
+   name=pflog0
+   addr    0002120e 000006f5 6f6c6670 00003067
+ifaddrs    00209c00 0020a1e1 00008802 00209ef0 00000000 00000000 00209f00
+   name=vlan73
+   addr    0003120e 00000687 6e616c76 00003337
+ifaddrs    00209c1c 0020a1e1 00008802 00209f90 00209f80 00000000 00000000
+   name=vlan73
+   addr    0003120e 00000687 6e616c76 00003337
+ifaddrs    00209c38 0020a1e8 00008802 00209fa0 00000000 00000000 00209fb0
+   name=vlan77
+   addr    0004120e 00000687 6e616c76 00003737
+ifaddrs    00209c54 0020a1e8 00008802 0020a040 0020a030 00000000 00000000
+   name=vlan77
+   addr    0004120e 00000687 6e616c76 00003737
+ifaddrs    00209c70 0020a1ef 00008802 0020a050 00000000 00000000 0020a060
+   name=vlan86
+   addr    0005120e 00000687 6e616c76 00003638
+ifaddrs    00209c8c 0020a1ef 00008802 0020a0f0 0020a0e0 00000000 00000000
+   name=vlan86
+   addr    0005120e 00000687 6e616c76 00003638
+ifaddrs    00209ca8 0020a1f6 00008802 0020a100 00000000 00000000 0020a110
+   name=vlan80
+   addr    0006120e 00000687 6e616c76 70643038
+ifaddrs    00000000 0020a1f6 00008802 0020a1a0 0020a190 00000000 00000000
+   name=vlan80
+   addr    0006120e 00000687 6e616c76 00003038
+passwd     0020a47c 0020a481 00000000 00000000 01184afc 0020a487 0020a487 0020a499 0020a4a4 746f6f72 30007800 55003000
+statvfs rc=-1
+statvfs    eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+rlimit 0 rc=0 7fffffff ffffffff 7fffffff ffffffff
+rlimit 1 rc=0 7fffffff ffffffff 7fffffff ffffffff
+rlimit 2 rc=0 7fffffff ffffffff 7fffffff ffffffff
+rlimit 3 rc=0 7fffffff ffffffff 7fffffff ffffffff
+rlimit 4 rc=0 7fffffff ffffffff 7fffffff ffffffff
+rlimit 5 rc=0 000005dc 00000000 000005dc 00000000
+rlimit 6 rc=0 7fffffff ffffffff 7fffffff ffffffff
+rlimit 7 rc=0 7fffffff ffffffff 7fffffff ffffffff
+tms        0000000c 00000009 00000000 00000000 eeeeeeee eeeeeeee
+uname @0 QNX
+exit=0
