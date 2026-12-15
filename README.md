@@ -22,7 +22,7 @@ the binary contains).
 | `qnx-include/`, `netsurf-qnx/` | C/POSIX headers with the QNX 6.5 ABI (values measured on the unit, `probe/*.txt`) |
 | `qnxrt/` | process entry, emulated TLS, DNS, link stubs maker, compiler wrappers |
 | `qt-mkspec/` | the Qt mkspec for QNX 6.5 ARMv7 with clang |
-| `shell/wkscreen.cpp` | the engine program: page, toolbar, controller ring, touch, video through the unit's player |
+| `shell/wkscreen.cpp` | the engine program: page, toolbar, controller ring, touch, track pad cursor, video through the unit's player |
 | `shell/dashmux.h` | joins a DASH video and audio stream into one MP4 for the unit's player |
 | `probe/` | small test programs for the unit's libc, threads, C++ runtime, ICU |
 

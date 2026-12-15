@@ -6,13 +6,15 @@
 //   focused element), "url TEXT" (an address, or words: a search), "text TEXT" (into the focused field), "back",
 //   "reload", "hide", "show", "quit", "bar I" (highlight toolbar button I, -1: none),
 //   "ring N" / "ring press" (the controller: links and fields, then the toolbar; press works the selection).
+//   "cursor X Y" (the controller's touch pad as a track pad: an arrow at window pixels, the page gets a mouse move,
+//   so hover menus work; "tap X Y" clicks there), "cursor off" (no arrow).
 //   $WK_STATUS (if set): the file gets "URL\nTITLE\n" after every load; a tap on the toolbar's address or keyboard
 //   button writes "address" / "text" into "want" next to it (the plugin opens its speller).
 // The bottom kBar pixels are the toolbar: Back, Reload, Home, the address (page title), Keyboard.
 // $WK_MEMORY_MB (default 360) caps the address space: a page too big for the unit ends the engine, not the system.
 // <video>: this QtWebKit has no media engine. A script gives video elements play/pause/currentTime; the unit's own
 // player (MME + Cinemo, through mmecli) plays the file. In the emulator its frames come from /dev/shmem/browser/video.raw
-// (an emulator-only shim, not part of this repository) and are drawn into the element's rectangle; on a car LayerManager shows Cinemo's window.
+// (work/cinemo/vshim.c) and are drawn into the element's rectangle; on a car LayerManager shows Cinemo's window.
 #include <QApplication>
 #include <QImage>
 #include <signal.h>
@@ -113,6 +115,19 @@ struct Screen {
     }
 
     void drawBar(QPainter &p, int top, int bar, int selected, const QString &address);
+    QPoint cursor{-1, -1};   // the track pad arrow's tip, (-1, -1): none
+    void drawCursor(QPainter &p) const
+    {
+        if (cursor.x() < 0) return;
+        static const QPointF arrow[] = { {0, 0}, {0, 26}, {7, 20}, {12, 31}, {17, 29}, {12, 18}, {21, 18} };
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(cursor);
+        p.setPen(QPen(Qt::black, 2));
+        p.setBrush(Qt::white);
+        p.drawPolygon(arrow, int(sizeof arrow / sizeof arrow[0]));
+        p.restore();
+    }
     void setVisible(bool on) { const int v = on; set_iv(window, PROP_VISIBLE, &v); }
 
     QImage pageImage;   // the last page render: a new video frame alone does not render the page again
@@ -140,6 +155,7 @@ struct Screen {
         }
         if (overlay) { p.setClipRect(0, 0, width, height - bar); overlay(p); p.setClipping(false); }
         drawBar(p, height - bar, bar, selected, address);
+        drawCursor(p);
         p.end();
         for (int y = 0; y < height; y++) std::memcpy(pixels + y * stride, frameImage.constScanLine(y), size_t(width) * 4);
         const int damage[4] = { 0, 0, width, height };
@@ -871,6 +887,21 @@ static int realMain(int argc, char **argv)
                 // into the focused field, as if typed (the page's own input events fire)
                 QKeyEvent down(QEvent::KeyPress, 0, Qt::NoModifier, QString::fromUtf8(line.mid(5)));
                 page.event(&down);
+            }
+            else if (line.startsWith("cursor ")) {
+                const QList<QByteArray> xy = line.mid(7).split(' ');
+                if (xy.size() == 2) {
+                    screen.cursor = QPoint(qBound(0, xy[0].toInt(), w - 1), qBound(0, xy[1].toInt(), h - 1));
+                    if (screen.cursor.y() < h - kBar) {
+                        QMouseEvent move(QEvent::MouseMove, QPointF(screen.cursor), Qt::NoButton, Qt::NoButton,
+                                         Qt::NoModifier);
+                        page.event(&move);
+                    }
+                } else {
+                    screen.cursor = QPoint(-1, -1);
+                }
+                videoDirty = true;   // the arrow alone: the screen again without a new page render
+                continue;
             }
             else if (line.startsWith("tap ")) {
                 // a touch (the emulator's web UI, the car's touch screen later): press + release at window pixels
