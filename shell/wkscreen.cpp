@@ -8,9 +8,14 @@
 //   "ring N" / "ring press" (the controller: links and fields, then the toolbar; press works the selection).
 //   "cursor X Y" (the controller's touch pad as a track pad: an arrow at window pixels, the page gets a mouse move,
 //   so hover menus work; "tap X Y" clicks there), "cursor off" (no arrow).
-//   $WK_STATUS (if set): the file gets "URL\nTITLE\n" after every load; a tap on the toolbar's address or keyboard
-//   button writes "address" / "text" into "want" next to it (the plugin opens its speller).
-// The bottom kBar pixels are the toolbar: Back, Reload, Home, the address (page title), Keyboard.
+//   $WK_STATUS (if set): the file gets "URL\nTITLE\n" after every load.
+// Typing: the engine's own on-screen keyboard (osk.h). A tap on the toolbar's address opens it with the address line
+// and the history (history.txt in $WK_STORE); a field of the page (tap, or press on it) or the Keyboard button opens it
+// over the bottom of the page. While it is open, ring / press / tap / text / key go to it.
+// The top kTop pixels are the header (house: Close, the page title, the clock); the bottom kBar pixels are the
+// toolbar: Back, Reload, Home, the address (host and path), Keyboard, Close. The page sits between them.
+// Close hides the window and creates /dev/shmem/browser/close: the Browser plugin then leaves its screen (the HMI
+// back key does the same; the toolbar's Back only goes back a page).
 // $WK_MEMORY_MB (default 360) caps the address space: a page too big for the unit ends the engine, not the system.
 // <video>: this QtWebKit has no media engine. A script gives video elements play/pause/currentTime; the unit's own
 // player (MME + Cinemo, through mmecli) plays the file. In the emulator its frames come from /dev/shmem/browser/video.raw
@@ -23,6 +28,8 @@
 #include <QPainter>
 #include <functional>
 #include <QTimer>
+#include <QTime>
+#include <QPainterPath>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QDir>
@@ -36,7 +43,11 @@
 #include <QXmlStreamReader>
 #include <QRegularExpression>
 #include "dashmux.h"
+#include "osk.h"
 #include <QSslError>
+#include <QSslSocket>
+#include <QSslCipher>
+#include <QSslCertificate>
 #include <QWebPage>
 #include <QWebFrame>
 #include <QWebSettings>
@@ -115,6 +126,10 @@ struct Screen {
     }
 
     void drawBar(QPainter &p, int top, int bar, int selected, const QString &address);
+    void drawHeader(QPainter &p, int top);
+    QString title;   // the page title in the header
+    int top = 0;     // the header's height: the page starts there
+    std::function<void(QPainter &)> keyboard;   // the on-screen keyboard, over the page and under the arrow
     QPoint cursor{-1, -1};   // the track pad arrow's tip, (-1, -1): none
     void drawCursor(QPainter &p) const
     {
@@ -137,24 +152,28 @@ struct Screen {
               const QImage &video = QImage(), const QRect &videoSource = QRect(), const QRect &videoRect = QRect(),
               const std::function<void(QPainter &)> &overlay = nullptr)
     {
+        const int pageH = height - bar - top;
         if (pageChanged || pageImage.isNull()) {
-            if (pageImage.size() != QSize(width, height - bar)) pageImage = QImage(width, height - bar, QImage::Format_RGB32);
+            if (pageImage.size() != QSize(width, pageH)) pageImage = QImage(width, pageH, QImage::Format_RGB32);
             pageImage.fill(Qt::white);
             QPainter pp(&pageImage);
-            page.mainFrame()->render(&pp, QRegion(0, 0, width, height - bar));
+            page.mainFrame()->render(&pp, QRegion(0, 0, width, pageH));
         }
         // RGBA8888 in QNX Screen is a 0xAARRGGBB word in memory, the same as QImage::Format_RGB32
         // composed off screen, then copied: the shown buffer never has the page without the video over it (a flicker)
         if (frameImage.size() != QSize(width, height)) frameImage = QImage(width, height, QImage::Format_RGB32);
         QPainter p(&frameImage);
-        p.drawImage(0, 0, pageImage);
-        if (!video.isNull() && videoRect.isValid()) {
-            p.setClipRect(0, 0, width, height - bar);
-            p.drawImage(videoRect, video, videoSource);
-            p.setClipping(false);
-        }
-        if (overlay) { p.setClipRect(0, 0, width, height - bar); overlay(p); p.setClipping(false); }
-        drawBar(p, height - bar, bar, selected, address);
+        p.drawImage(0, top, pageImage);
+        p.save();                       // video, its controls and the keyboard are in page coordinates
+        p.translate(0, top);
+        p.setClipRect(0, 0, width, pageH);
+        if (!video.isNull() && videoRect.isValid()) p.drawImage(videoRect, video, videoSource);
+        if (overlay) overlay(p);
+        p.setClipping(false);
+        if (keyboard) keyboard(p);
+        p.restore();
+        if (top) drawHeader(p, top);
+        if (bar) drawBar(p, height - bar, bar, selected, address);
         drawCursor(p);
         p.end();
         for (int y = 0; y < height; y++) std::memcpy(pixels + y * stride, frameImage.constScanLine(y), size_t(width) * 4);
@@ -163,39 +182,87 @@ struct Screen {
     }
 };
 
-// Toolbar buttons, left to right; the address button takes the free width.
-enum { kBarBack, kBarReload, kBarHome, kBarAddress, kBarKeyboard, kBarCount };
+// Toolbar buttons, left to right: three square ones, the address over the free width, two square ones.
+enum { kBarBack, kBarReload, kBarHome, kBarAddress, kBarKeyboard, kBarClose, kBarCount };
 QRect barButton(int i, int width, int top, int bar)
 {
-    const int gap = 8, small = 150, keys = 190;
-    int x0 = gap + i * (small + gap), x1 = x0 + small;
-    if (i == kBarAddress) x1 = width - keys - 2 * gap;
-    if (i == kBarKeyboard) { x0 = width - keys - gap; x1 = width - gap; }
-    return QRect(x0, top + gap, x1 - x0, bar - 2 * gap);
+    const int side = bar * 7 / 4;
+    int x0 = i * side, x1 = x0 + side;
+    if (i == kBarAddress) x1 = width - 2 * side;
+    if (i > kBarAddress) { x0 = width - (kBarCount - i) * side; x1 = x0 + side; }
+    return QRect(x0, top, x1 - x0, bar);
+}
+
+// A toolbar or header icon: strokes on a 24 x 24 grid, centred in r.
+void drawIcon(QPainter &p, const QRect &r, int which)
+{
+    QPainterPath path;
+    switch (which) {
+    case kBarBack: path.moveTo(15, 5); path.lineTo(8, 12); path.lineTo(15, 19); break;
+    case kBarReload:
+        path.arcMoveTo(5, 5, 14, 14, 0); path.arcTo(5, 5, 14, 14, 0, 300);
+        path.moveTo(19, 4); path.lineTo(19, 9); path.lineTo(14, 9); break;
+    case kBarHome:
+        path.moveTo(4, 11); path.lineTo(12, 4); path.lineTo(20, 11);
+        path.moveTo(6, 9); path.lineTo(6, 20); path.lineTo(18, 20); path.lineTo(18, 9); break;
+    case kBarKeyboard:
+        path.addRoundedRect(2.5, 6, 19, 12, 1.5, 1.5);
+        for (int k = 0; k < 4; k++) { path.moveTo(6 + 3.5 * k, 10); path.lineTo(7 + 3.5 * k, 10); }
+        path.moveTo(7, 14); path.lineTo(17, 14); break;
+    default: path.moveTo(6, 6); path.lineTo(18, 18); path.moveTo(18, 6); path.lineTo(6, 18); break;
+    }
+    const qreal k = r.height() * 0.5 / 24;
+    p.save();
+    p.translate(r.center().x() - 12 * k, r.center().y() - 12 * k);
+    p.scale(k, k);
+    p.setPen(QPen(QColor(0xe6, 0xe6, 0xe6), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+    p.restore();
 }
 
 void Screen::drawBar(QPainter &p, int top, int bar, int selected, const QString &address)
 {
-    static const char *const names[kBarCount] = {"Back", "Reload", "Home", "", "Keyboard"};
-    p.fillRect(0, top, width, bar, QColor(0x1b, 0x1f, 0x24));
+    QLinearGradient shade(0, top, 0, top + bar);
+    shade.setColorAt(0, QColor(0x2a, 0x2c, 0x2f));
+    shade.setColorAt(1, QColor(0x15, 0x16, 0x18));
+    p.fillRect(0, top, width, bar, shade);
+    p.fillRect(0, top, width, 2, QColor(0x8d, 0x7a, 0x52));          // the thin gold line of the NBT bars
+    p.setRenderHint(QPainter::Antialiasing, true);
     QFont f = p.font();
     f.setPixelSize(bar * 2 / 5);
     p.setFont(f);
-    p.setRenderHint(QPainter::Antialiasing, true);
     for (int i = 0; i < kBarCount; i++) {
-        const QRect r = barButton(i, width, top, bar);
-        const bool on = i == selected;
-        p.setPen(on ? QPen(QColor(0x7d, 0xb4, 0xff), 3) : Qt::NoPen);
-        p.setBrush(on ? QColor(0x2f, 0x5f, 0xb3) : QColor(0x2d, 0x33, 0x3b));
-        p.drawRoundedRect(r, 8, 8);
-        p.setPen(QColor(0xe6, 0xed, 0xf3));
-        if (i == kBarAddress) {
-            const QRect t = r.adjusted(16, 0, -16, 0);
-            p.drawText(t, Qt::AlignVCenter | Qt::AlignLeft, p.fontMetrics().elidedText(address, Qt::ElideRight, t.width()));
-        } else {
-            p.drawText(r, Qt::AlignCenter, QString::fromLatin1(names[i]));
+        const QRect r = barButton(i, width, top + 2, bar - 2);
+        if (i == selected) {                                           // the controller's focus: NBT blue
+            p.fillRect(r, QColor(0x0d, 0x1a, 0x2b));
+            p.setPen(QPen(QColor(0x2f, 0x8f, 0xff), 2));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(r.adjusted(1, 1, -2, -2));
         }
+        p.fillRect(i < kBarAddress ? r.right() : r.left() - 1, r.top(), 1, r.height(), Qt::black);
+        if (i != kBarAddress) { drawIcon(p, r, i); continue; }
+        p.setPen(QColor(0x9a, 0xa3, 0xab));
+        const QRect t = r.adjusted(24, 0, -24, 0);
+        p.drawText(t, Qt::AlignCenter, p.fontMetrics().elidedText(address, Qt::ElideMiddle, t.width()));
     }
+}
+
+// The header, as on the head unit's own screens: the house on the left (it closes the browser), the page title in
+// the middle, the clock on the right.
+void Screen::drawHeader(QPainter &p, int height)
+{
+    p.fillRect(0, 0, width, height, Qt::black);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    drawIcon(p, QRect(height / 4, 0, height, height), kBarHome);
+    QFont f = p.font();
+    f.setPixelSize(height * 9 / 20);
+    p.setFont(f);
+    p.setPen(QColor(0xe6, 0xe6, 0xe6));
+    const QRect t(height * 3 / 2, 0, width - 3 * height, height);
+    p.drawText(t, Qt::AlignCenter, p.fontMetrics().elidedText(title, Qt::ElideRight, t.width()));
+    p.drawText(QRect(width - height * 3 / 2 - 12, 0, height * 3 / 2, height), Qt::AlignVCenter | Qt::AlignRight,
+               QTime::currentTime().toString(QStringLiteral("H:mm")));
 }
 
 class Page : public QWebPage {
@@ -700,10 +767,12 @@ static int realMain(int argc, char **argv)
 
     static Page page;
     const int kBar = h >= 300 ? 64 : 0;          // the toolbar (none on a small test window)
+    const int kTop = kBar ? 56 : 0;              // the header over the page
+    screen.top = kTop;
     static int barSelected = -1;
     static QString address;
     const QUrl startUrl = url;
-    page.setViewportSize(QSize(w, h - kBar));
+    page.setViewportSize(QSize(w, h - kBar - kTop));
     QWebSettings::setObjectCacheCapacities(0, 4 * 1024 * 1024, 8 * 1024 * 1024);
     QWebSettings::setMaximumPagesInCache(0);
     // TLS session resumption fails against some servers (a POST on a new connection: "SSL handshake failed"):
@@ -713,6 +782,16 @@ static int realMain(int argc, char **argv)
         tls.setSslOption(QSsl::SslOptionDisableSessionTickets, true);
         tls.setSslOption(QSsl::SslOptionDisableSessionPersistence, true);
         tls.setSslOption(QSsl::SslOptionDisableSessionSharing, true);
+        // the unit has no CA bundle: without one every certificate is "untrusted" and its errors must be ignored per
+        // reply, which Qt loses on the extra connections it opens to a host ("SSL handshake failed" on youtube,
+        // facebook, reddit...); a Mozilla bundle next to the engine (or $WK_CA) makes those connections clean
+        // QNX gives Qt no executable path and argv[0] is a bare name: the bundle sits next to the store directory
+        // (the Browser daemon passes WK_STORE=<engine dir>/store)
+        const QString ca = qEnvironmentVariableIsSet("WK_CA") ? qEnvironmentVariable("WK_CA")
+                                                               : QDir(store).absoluteFilePath("../cacert.pem");
+        const QList<QSslCertificate> roots = QSslCertificate::fromPath(ca, QSsl::Pem);
+        if (!roots.isEmpty()) tls.setCaCertificates(roots);
+        std::printf("tls: %d root certificates from %s\n", int(roots.size()), qPrintable(ca));
         QSslConfiguration::setDefaultConfiguration(tls);
     }
     // no CA bundle and a Jan 01 clock in the guest yet: certificate errors are reported, not fatal (first light)
@@ -729,6 +808,10 @@ static int realMain(int argc, char **argv)
     });
     static bool dirty = true, videoDirty = false;
     static Video video;
+    static Osk osk;
+    osk.setArea(w, h - kBar - kTop);
+    osk.setHistoryFile(store + QStringLiteral("/history.txt"));
+    screen.keyboard = [](QPainter &p) { osk.draw(p); };
     video.net = page.networkAccessManager();
     video.uptime.start();
     page.networkAccessManager()->setCookieJar(new Jar(store + QStringLiteral("/cookies.txt")));
@@ -747,6 +830,7 @@ static int realMain(int argc, char **argv)
             return;
         }
         dirty = true;
+        if (ok) osk.remember(page.mainFrame()->url().toString(), page.mainFrame()->title());
         const QByteArray status = qgetenv("WK_STATUS");
         if (!status.isEmpty()) {
             QFile f(QString::fromLocal8Bit(status));
@@ -755,8 +839,9 @@ static int realMain(int argc, char **argv)
         }
     });
     auto setAddress = [&] {
-        const QString title = page.mainFrame()->title(), host = page.mainFrame()->url().host();
-        address = title.isEmpty() ? page.mainFrame()->url().toString() : title + QStringLiteral("   ") + host;
+        const QUrl u = page.mainFrame()->url();
+        screen.title = page.mainFrame()->title().isEmpty() ? u.host() : page.mainFrame()->title();
+        address = u.host() + (u.path().length() > 1 ? u.path() : QString());
         dirty = true;
     };
     QObject::connect(&page, &QWebPage::loadStarted, [&] {
@@ -773,13 +858,36 @@ static int realMain(int argc, char **argv)
         page.event(&up);
     };
 
-    // ask the plugin for its speller: "address" (the address bar) or "text" (into the focused field)
-    auto want = [](const char *what) {
-        const QByteArray status = qgetenv("WK_STATUS");
-        if (status.isEmpty()) return;
-        QFile f(QFileInfo(QString::fromLocal8Bit(status)).absolutePath() + QStringLiteral("/want"));
-        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { f.write(what); f.write("\n"); }
-        std::printf("want %s\n", what);
+    // an address, or words: a search ("bmw.com" -> http://)
+    auto openAddress = [&](const QString &typed) {
+        const QString text = typed.trimmed();
+        QUrl target = QUrl::fromUserInput(text);
+        if ((!text.contains('.') && !text.contains(':')) || text.contains(' ')) {
+            target = QUrl(QStringLiteral("https://lite.duckduckgo.com/lite/"));
+            QUrlQuery q; q.addQueryItem(QStringLiteral("q"), text); target.setQuery(q);
+        }
+        t.restart();
+        page.mainFrame()->load(target);
+    };
+    osk.type = [](const QString &text) {
+        QKeyEvent down(QEvent::KeyPress, 0, Qt::NoModifier, text);
+        page.event(&down);
+        dirty = true;
+    };
+    osk.pageKey = [&](int code) { key(code, Qt::NoModifier); dirty = true; };
+    osk.go = [&](const QString &text) { openAddress(text); };
+    osk.changed = [] { videoDirty = true; };   // the screen again without a new page render
+    // the keyboard: "address" (the address line and the history) or "text" (into the focused field, kept in view)
+    auto want = [&](const char *what) {
+        std::printf("keyboard %s\n", what);
+        barSelected = -1;
+        if (!std::strcmp(what, "address")) { osk.open(true, page.mainFrame()->url().toString()); return; }
+        osk.open(false, QString());
+        page.currentFrame()->evaluateJavaScript(QStringLiteral(
+            "(function(H){var e=document.activeElement;if(!e||!e.getBoundingClientRect)return;"
+            "var r=e.getBoundingClientRect();if(r.bottom>H-10||r.top<0)window.scrollBy(0,r.bottom-H+60);})(%1)")
+            .arg(h - kBar - kTop - osk.textHeight()));
+        dirty = true;
     };
     // the focused element takes typed text (a text input, a text area, an editable element)
     auto focusIsField = [&] {
@@ -794,7 +902,21 @@ static int realMain(int argc, char **argv)
         if (i == kBarBack) page.triggerAction(QWebPage::Back);
         else if (i == kBarReload) page.triggerAction(QWebPage::Reload);
         else if (i == kBarHome) { t.restart(); page.mainFrame()->load(startUrl); }
-        else if (i == kBarAddress || i == kBarKeyboard) want(i == kBarAddress ? "address" : "text");
+        else if (i == kBarAddress) {
+            if (osk.shown && osk.address) osk.close();
+            else want("address");
+        }
+        else if (i == kBarKeyboard) {
+            if (osk.shown) osk.close();
+            else want(focusIsField() ? "text" : "address");
+        }
+        else if (i == kBarClose) {
+            if (osk.shown) osk.close();
+            QFile request(QStringLiteral("/dev/shmem/browser/close"));
+            request.open(QIODevice::WriteOnly);
+            video.pause();
+            screen.setVisible(false);              // the HMI at once; the plugin's screen change sends "hide" too
+        }
     };
     // repaint at most every 150 ms, only when WebKit asked for it or the page scrolled
     QObject::connect(&page, &QWebPage::repaintRequested, [](const QRect &) { dirty = true; });
@@ -803,6 +925,8 @@ static int realMain(int argc, char **argv)
     static int frameTick = 0;
     QObject::connect(&frame, &QTimer::timeout, [&] {
         // the page at most every 150 ms; a video frame as it comes
+        static int shownMinute = -1;           // the header's clock: the screen again once a minute
+        if (QTime::currentTime().minute() != shownMinute) { shownMinute = QTime::currentTime().minute(); videoDirty = true; }
         const bool pageDue = dirty && (++frameTick % 4 == 0 || video.src.isEmpty());
         if (!pageDue && !videoDirty) return;
         if (pageDue) dirty = false;
@@ -863,16 +987,46 @@ static int realMain(int argc, char **argv)
                 if (d.size() == 2) mf->scroll(d[0].toInt(), d[1].toInt());
             }
             else if (line.startsWith("dx ")) mf->scroll(line.mid(3).toInt() * 60, 0);
-            else if (line.startsWith("url ")) {
-                // words without a dot or a colon are a search; anything else an address ("bmw.com" -> http://)
-                const QString text = QString::fromUtf8(line.mid(4)).trimmed();
-                QUrl target = QUrl::fromUserInput(text);
-                if ((!text.contains('.') && !text.contains(':')) || text.contains(' ')) {
-                    target = QUrl(QStringLiteral("https://lite.duckduckgo.com/lite/"));
-                    QUrlQuery q; q.addQueryItem(QStringLiteral("q"), text); target.setQuery(q);
+            else if (line.startsWith("url ")) openAddress(QString::fromUtf8(line.mid(4)));
+            else if (line.startsWith("get")) {   // diagnostics: "get|get2 URL", a request via the page's stack (HTTP/2)
+                const QUrl u(QString::fromUtf8(line.mid(line.indexOf(' ') + 1)).trimmed());
+                QNetworkRequest rq(u);
+                if (line.startsWith("get2 ")) rq.setAttribute(QNetworkRequest::HTTP2AllowedAttribute, true);
+                QNetworkReply *r = page.networkAccessManager()->get(rq);
+                QObject::connect(r, &QNetworkReply::encrypted, [r]() {
+                    std::printf("get %s: encrypted\n", qPrintable(r->url().toString()));
+                });
+                QObject::connect(r, &QNetworkReply::finished, [r]() {
+                    std::printf("get %s: status %d error %d %s location %s\n", qPrintable(r->url().toString()),
+                                r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), int(r->error()),
+                                qPrintable(r->errorString()), r->rawHeader("Location").constData());
+                    r->deleteLater();
+                });
+            }
+            else if (line.startsWith("tls")) {   // diagnostics: "tls|tls6|tlsa HOST", a TLS handshake (IPv6; ALPN)
+                QSslSocket *sock = new QSslSocket;
+                const bool v6 = line.startsWith("tls6 "), alpn = line.startsWith("tlsa ");
+                const QString host = QString::fromUtf8(line.mid(line.indexOf(' ') + 1)).trimmed();
+                if (alpn) {
+                    QSslConfiguration c = sock->sslConfiguration();
+                    c.setAllowedNextProtocols({QByteArray("http/1.1")});
+                    sock->setSslConfiguration(c);
                 }
-                t.restart();
-                mf->load(target);
+                QObject::connect(sock, QOverload<const QList<QSslError> &>::of(&QSslSocket::sslErrors),
+                                 [sock](const QList<QSslError> &) { sock->ignoreSslErrors(); });
+                QObject::connect(sock, &QSslSocket::encrypted, [sock, host]() {
+                    std::printf("tls %s: ok %s %s\n", qPrintable(host),
+                                sock->sessionProtocol() == QSsl::TlsV1_3 ? "TLS1.3" : "TLS<=1.2",
+                                qPrintable(sock->sessionCipher().name()));
+                    sock->deleteLater();
+                });
+                QObject::connect(sock, &QAbstractSocket::errorOccurred,
+                                 [sock, host](QAbstractSocket::SocketError e) {
+                    std::printf("tls %s: error %d %s\n", qPrintable(host), int(e), qPrintable(sock->errorString()));
+                    sock->deleteLater();
+                });
+                sock->connectToHostEncrypted(host, 443, QIODevice::ReadWrite,
+                                             v6 ? QAbstractSocket::IPv6Protocol : QAbstractSocket::IPv4Protocol);
             }
             else if (line.startsWith("focus ")) {
                 const int n = line.mid(6).toInt();
@@ -883,6 +1037,8 @@ static int realMain(int argc, char **argv)
                 if (focusIsField()) want("text");
                 else key(Qt::Key_Return, Qt::NoModifier);
             }
+            else if (line.startsWith("text ") && osk.shown && osk.address) osk.typed(QString::fromUtf8(line.mid(5)));
+            else if (line.startsWith("key ") && osk.shown && osk.address) osk.named(QString::fromUtf8(line.mid(4)));
             else if (line.startsWith("text ")) {
                 // into the focused field, as if typed (the page's own input events fire)
                 QKeyEvent down(QEvent::KeyPress, 0, Qt::NoModifier, QString::fromUtf8(line.mid(5)));
@@ -892,8 +1048,9 @@ static int realMain(int argc, char **argv)
                 const QList<QByteArray> xy = line.mid(7).split(' ');
                 if (xy.size() == 2) {
                     screen.cursor = QPoint(qBound(0, xy[0].toInt(), w - 1), qBound(0, xy[1].toInt(), h - 1));
-                    if (screen.cursor.y() < h - kBar) {
-                        QMouseEvent move(QEvent::MouseMove, QPointF(screen.cursor), Qt::NoButton, Qt::NoButton,
+                    if (screen.cursor.y() >= kTop && screen.cursor.y() < h - kBar) {
+                        QMouseEvent move(QEvent::MouseMove, QPointF(screen.cursor - QPoint(0, kTop)), Qt::NoButton,
+                                         Qt::NoButton,
                                          Qt::NoModifier);
                         page.event(&move);
                     }
@@ -907,10 +1064,15 @@ static int realMain(int argc, char **argv)
                 // a touch (the emulator's web UI, the car's touch screen later): press + release at window pixels
                 const QList<QByteArray> xy = line.mid(4).split(' ');
                 if (xy.size() == 2) {
-                    const QPointF at(xy[0].toInt(), xy[1].toInt());
-                    if (kBar && at.y() >= h - kBar) {
+                    const QPointF tapped(xy[0].toInt(), xy[1].toInt()), at = tapped - QPointF(0, kTop);  // page
+                    if (kTop && tapped.y() < kTop) {        // the header: its house closes, like the toolbar's Close
+                        if (tapped.x() < 2 * kTop) barAction(kBarClose);
+                        continue;
+                    }
+                    if (osk.tap(at.toPoint())) continue;
+                    if (kBar && tapped.y() >= h - kBar) {
                         for (int i = 0; i < kBarCount; i++)
-                            if (barButton(i, w, h - kBar, kBar).contains(at.toPoint())) barAction(i);
+                            if (barButton(i, w, h - kBar, kBar).contains(tapped.toPoint())) barAction(i);
                         dirty = true;
                         continue;
                     }
@@ -919,6 +1081,7 @@ static int realMain(int argc, char **argv)
                     QMouseEvent up(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
                     page.event(&down); page.event(&up);
                     if (page.mainFrame()->hitTestContent(at.toPoint()).isContentEditable() || focusIsField()) want("text");
+                    else osk.close();
                 }
             }
             else if (line.startsWith("key ")) {
@@ -940,6 +1103,7 @@ static int realMain(int argc, char **argv)
             else if (line.startsWith("ring ")) {
                 // the controller: one ring over the page's links and fields, then the toolbar buttons
                 const QByteArray arg = line.mid(5);
+                if (osk.shown) { if (arg == "press") osk.press(); else osk.ring(arg.toInt()); continue; }
                 if (arg == "press") {
                     if (barSelected >= 0) barAction(barSelected);
                     else if (focusIsField()) want("text");
