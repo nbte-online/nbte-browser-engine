@@ -112,8 +112,11 @@ struct Screen {
             || set_iv(window, PROP_BUFFER_SIZE, size) || set_iv(window, PROP_SIZE, size)) {
             std::printf("screen: window properties failed\n"); return false;
         }
+        // 0,0 is where a new window is anyway; setting it would mark the window "placed" for the emulator's web
+        // view, which then keeps the touches for itself instead of letting the unit's touch screen have them
         const int position[2] = { x, y };
-        set_iv(window, PROP_POSITION, position);
+        if (x || y)
+            set_iv(window, PROP_POSITION, position);
         set_iv(window, PROP_ZORDER, &zorder);   // best effort: LayerManager decides the final order on a car
         set_iv(window, PROP_VISIBLE, &visible);
         if (create_buffers(window, 1) || get_window_pv(window, PROP_RENDER_BUFFERS, &buffer)
@@ -248,6 +251,11 @@ void Screen::drawBar(QPainter &p, int top, int bar, int selected, const QString 
     }
 }
 
+// The unit's own clock is not the car's time (00:xx after a boot, years off on some cars): the header shows a clock
+// only after "clock <local seconds since 1970>" told the time the HMI shows; until then, none rather than a wrong one.
+static bool g_haveClock = false;
+static qint64 g_clockOffset = 0;              // seconds to add to the unit's clock
+
 // The header, as on the head unit's own screens: the house on the left (it closes the browser), the page title in
 // the middle, the clock on the right.
 void Screen::drawHeader(QPainter &p, int height)
@@ -261,8 +269,10 @@ void Screen::drawHeader(QPainter &p, int height)
     p.setPen(QColor(0xe6, 0xe6, 0xe6));
     const QRect t(height * 3 / 2, 0, width - 3 * height, height);
     p.drawText(t, Qt::AlignCenter, p.fontMetrics().elidedText(title, Qt::ElideRight, t.width()));
-    p.drawText(QRect(width - height * 3 / 2 - 12, 0, height * 3 / 2, height), Qt::AlignVCenter | Qt::AlignRight,
-               QTime::currentTime().toString(QStringLiteral("H:mm")));
+    if (g_haveClock)
+        p.drawText(QRect(width - height * 3 / 2 - 12, 0, height * 3 / 2, height), Qt::AlignVCenter | Qt::AlignRight,
+                   QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch() + g_clockOffset, Qt::UTC)
+                       .toString(QStringLiteral("H:mm")));
 }
 
 class Page : public QWebPage {
@@ -987,6 +997,10 @@ static int realMain(int argc, char **argv)
                 if (d.size() == 2) mf->scroll(d[0].toInt(), d[1].toInt());
             }
             else if (line.startsWith("dx ")) mf->scroll(line.mid(3).toInt() * 60, 0);
+            else if (line.startsWith("clock ")) {
+                g_clockOffset = line.mid(6).trimmed().toLongLong() - QDateTime::currentSecsSinceEpoch();
+                g_haveClock = true; videoDirty = true;
+            }
             else if (line.startsWith("url ")) openAddress(QString::fromUtf8(line.mid(4)));
             else if (line.startsWith("get")) {   // diagnostics: "get|get2 URL", a request via the page's stack (HTTP/2)
                 const QUrl u(QString::fromUtf8(line.mid(line.indexOf(' ') + 1)).trimmed());
